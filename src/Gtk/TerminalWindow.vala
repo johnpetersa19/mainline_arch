@@ -43,6 +43,7 @@ public class TerminalWindow : Adw.Window {
 				App.term_width = get_width();
 				App.term_height = get_height();
 				App.term_font_scale = term.font_scale;
+				App.save_app_config();
 			}
 			return !can_close;
 		});
@@ -127,8 +128,10 @@ public class TerminalWindow : Adw.Window {
 			size_t len;
 			term.get_cursor_position(out output_end_col, out output_end_row);
 			string? buf = term.get_text_range_format(Vte.Format.TEXT, 0, 0, output_end_row, -1, out len);
-			var display = term.get_display();
-			display.get_clipboard().set_text(buf);
+			if (buf != null) {
+				var display = term.get_display();
+				display.get_clipboard().set_text(buf);
+			}
 		});
 		util_box.append(btn_copy);
 
@@ -149,6 +152,9 @@ public class TerminalWindow : Adw.Window {
 		zoom_box.append(btn_plus);
 		
 		util_box.append(zoom_box);
+
+		cmd_complete.connect(()=>{ allow_close(true); });
+		term.child_exited.connect(child_has_exited);
 	}
 
 	public void inc_font_scale() {
@@ -162,15 +168,13 @@ public class TerminalWindow : Adw.Window {
 	void spawn_cb(Vte.Terminal t, Pid p, Error? e) {
 		vprint("child_pid="+p.to_string(),4);
 		if (p > 1) child_pid = p;
-		else child_has_exited(e.code);
+		else child_has_exited(e != null ? e.code : 1);
 		if (e != null) term.feed(e.message.data);
 	}
 
 	public void execute_cmd(string[] argv) {
 		vprint("TerminalWindow execute_cmd("+string.joinv(" ",argv)+")",3);
 		present();
-		cmd_complete.connect(()=>{ allow_close(true); });
-		term.child_exited.connect(child_has_exited);
 		is_running = true;
 		term.spawn_async(
 			Vte.PtyFlags.DEFAULT,        // pty_flags

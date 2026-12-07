@@ -48,42 +48,58 @@ public class DownloadTask : GLib.Object {
 
 	private void download_item_sync(DownloadItem item) {
 		var session = new Soup.Session();
-		session.timeout = App.connect_timeout_seconds > 0 ? App.connect_timeout_seconds : 15;
+		// Soup.Session.timeout covers socket I/O stalls; Arch Archive directory listing
+		// and large package transfers need a more generous I/O timeout than connect-only timeout.
+		uint io_timeout = App.connect_timeout_seconds > 0 ? (uint) App.connect_timeout_seconds : 15;
+		if (io_timeout < 60) io_timeout = 60;
+		session.timeout = io_timeout;
 		if (App.user_agent.length > 0) {
 			session.user_agent = App.user_agent;
 		}
+		if (App.all_proxy.length > 0) {
+			session.proxy_resolver = new SimpleProxyResolver(App.all_proxy, null);
+		}
 
-		var msg = new Soup.Message("GET", item.source_uri);
+		const int MAX_ATTEMPTS = 3;
+		for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+			var msg = new Soup.Message("GET", item.source_uri);
+			item.bytes_received = 0;
 
-		try {
-			var istream = session.send(msg, null);
-			if (msg.status_code != 200) {
-				vprint("HTTP Error " + msg.status_code.to_string() + " for " + item.source_uri, 1, stderr);
+			try {
+				var istream = session.send(msg, null);
+				if (msg.status_code != 200) {
+					vprint("HTTP Error " + msg.status_code.to_string() + " for " + item.source_uri, 1, stderr);
+					return;
+				}
+				mkdir(item.download_dir);
+				var file = File.new_for_path(item.download_dir + "/" + item.file_name);
+				var ostream = file.replace(null, false, FileCreateFlags.NONE, null);
+
+				int64 total = msg.response_headers.get_content_length();
+				item.bytes_total = total > 0 ? total : 0;
+
+				uint8[] buffer = new uint8[65536];
+				ssize_t n;
+				while ((n = istream.read(buffer)) > 0) {
+					size_t bytes_written;
+					ostream.write_all(buffer[0:n], out bytes_written, null);
+					item.bytes_received += n;
+					status_line = item.file_name + " " + item.bytes_received.to_string() + "/" + item.bytes_total.to_string();
+				}
+				ostream.close();
+				istream.close();
 				return;
-			}
-			mkdir(item.download_dir);
-			var file = File.new_for_path(item.download_dir + "/" + item.file_name);
-			var ostream = file.replace(null, false, FileCreateFlags.NONE, null);
-			
-			int64 total = msg.response_headers.get_content_length();
-			item.bytes_total = total > 0 ? total : 0;
-			
-			uint8[] buffer = new uint8[65536];
-			ssize_t n;
-			while ((n = istream.read(buffer)) > 0) {
-				size_t bytes_written;
-				ostream.write_all(buffer[0:n], out bytes_written, null);
-				item.bytes_received += n;
-				status_line = item.file_name + " " + item.bytes_received.to_string() + "/" + item.bytes_total.to_string();
-			}
-			ostream.close();
-			istream.close();
-		} catch (Error e) {
-			vprint("Download error: " + e.message, 1, stderr);
-			// limpar arquivo parcial
-			var partial = File.new_for_path(item.download_dir + "/" + item.file_name);
-			if (partial.query_exists()) {
-				try { partial.delete(null); } catch {}
+			} catch (Error e) {
+				var partial = File.new_for_path(item.download_dir + "/" + item.file_name);
+				if (partial.query_exists()) {
+					try { partial.delete(null); } catch {}
+				}
+				if (attempt < MAX_ATTEMPTS) {
+					vprint("Download error (attempt %d/%d): %s".printf(attempt, MAX_ATTEMPTS, e.message), 2, stderr);
+					Thread.usleep(1000000);
+				} else {
+					vprint("Download error: " + e.message, 1, stderr);
+				}
 			}
 		}
 	}

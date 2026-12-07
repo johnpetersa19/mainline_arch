@@ -50,7 +50,7 @@ public class SettingsWindow : Adw.PreferencesDialog {
 		var spin_prior = new Gtk.SpinButton.with_range(-1, 100, 1);
 		spin_prior.value = App.previous_majors;
 		spin_prior.valign = Gtk.Align.CENTER;
-		spin_prior.changed.connect(() => { App.previous_majors = (int)spin_prior.value; });
+		spin_prior.value_changed.connect(() => { App.previous_majors = (int)spin_prior.value; });
 		row_prior_majors.add_suffix(spin_prior);
 		group_majors.add(row_prior_majors);
 
@@ -73,7 +73,7 @@ public class SettingsWindow : Adw.PreferencesDialog {
 		var spin_interval = new Gtk.SpinButton.with_range(1, 100, 1);
 		spin_interval.value = App.notify_interval_value;
 		spin_interval.valign = Gtk.Align.CENTER;
-		spin_interval.changed.connect(() => { App.notify_interval_value = (int)spin_interval.value; });
+		spin_interval.value_changed.connect(() => { App.notify_interval_value = (int)spin_interval.value; });
 		row_interval_val.add_suffix(spin_interval);
 		group_notify.add(row_interval_val);
 
@@ -105,7 +105,7 @@ public class SettingsWindow : Adw.PreferencesDialog {
 		var spin_timeout = new Gtk.SpinButton.with_range(1, 600, 1);
 		spin_timeout.value = App.connect_timeout_seconds;
 		spin_timeout.valign = Gtk.Align.CENTER;
-		spin_timeout.changed.connect(() => { App.connect_timeout_seconds = (int)spin_timeout.value; });
+		spin_timeout.value_changed.connect(() => { App.connect_timeout_seconds = (int)spin_timeout.value; });
 		row_timeout.add_suffix(spin_timeout);
 		group_network.add(row_timeout);
 
@@ -115,7 +115,7 @@ public class SettingsWindow : Adw.PreferencesDialog {
 		var spin_concurrent = new Gtk.SpinButton.with_range(1, 25, 1);
 		spin_concurrent.value = App.concurrent_downloads;
 		spin_concurrent.valign = Gtk.Align.CENTER;
-		spin_concurrent.changed.connect(() => { App.concurrent_downloads = (int)spin_concurrent.value; });
+		spin_concurrent.value_changed.connect(() => { App.concurrent_downloads = (int)spin_concurrent.value; });
 		row_concurrent.add_suffix(spin_concurrent);
 		group_network.add(row_concurrent);
 
@@ -169,6 +169,13 @@ public class SettingsWindow : Adw.PreferencesDialog {
 		row_repo.text = App.repo_uri;
 		row_repo.notify["text"].connect(() => { App.repo_uri = row_repo.text.strip(); });
 		group_urls.add(row_repo);
+
+		// Beta / RC Repo URL
+		var row_rc_repo = new Adw.EntryRow();
+		row_rc_repo.title = _("Beta / RC Archive URL");
+		row_rc_repo.text = App.rc_repo_uri;
+		row_rc_repo.notify["text"].connect(() => { App.rc_repo_uri = row_rc_repo.text.strip(); });
+		group_urls.add(row_rc_repo);
 
 		// User Agent
 		var row_ua = new Adw.EntryRow();

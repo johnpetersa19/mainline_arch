@@ -44,7 +44,7 @@ using l_json;
 const string LOCALE_DIR = INSTALL_PREFIX + "/share/locale";
 const string APP_LIB_DIR = INSTALL_PREFIX + "/lib/" + BRANDING_SHORTNAME;
 const string CLI_EXE = BRANDING_SHORTNAME;
-const string GUI_EXE = BRANDING_SHORTNAME+"-gtk";
+const string GUI_EXE = BRANDING_SHORTNAME + "-arch";
 
 //////////////////////////////////////////////////////////////////////////////
 // CONFIG FILE DEFAULTS
@@ -53,6 +53,7 @@ const string GUI_EXE = BRANDING_SHORTNAME+"-gtk";
 // network
 const string   MATCH_REPO_URI_OLD_1            = "//archive.archlinux.org/packages/l/linux/"; // obsolete 20231014
 const string   DEFAULT_REPO_URI                = "https://archive.archlinux.org/packages/l/linux/"; // Arch Linux Archive
+const string   DEFAULT_RC_REPO_URI             = "https://arch.miffe.org/x86_64/"; // Arch Linux mainline/RC binaries
 const string   DEFAULT_ALL_PROXY               = ""    ;
 const string   DEFAULT_USER_AGENT              = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:138.0) Gecko/20100101 Firefox/138.0"    ;
 const int      DEFAULT_CONNECT_TIMEOUT_SECONDS = 15    ;
@@ -182,6 +183,7 @@ public class Main : GLib.Object {
 
 	// config
 	public string repo_uri             = DEFAULT_REPO_URI;
+	public string rc_repo_uri          = DEFAULT_RC_REPO_URI;
 	public string all_proxy            = DEFAULT_ALL_PROXY;
 	public string user_agent           = DEFAULT_USER_AGENT;
 	public int connect_timeout_seconds = DEFAULT_CONNECT_TIMEOUT_SECONDS;
@@ -311,6 +313,7 @@ public class Main : GLib.Object {
 
 		var config = new Json.Object();
 		config.set_string_member(  "repo_uri",                repo_uri                );
+		config.set_string_member(  "rc_repo_uri",             rc_repo_uri             );
 		config.set_string_member(  "all_proxy",               all_proxy               );
 		config.set_string_member(  "user_agent",              user_agent              );
 		config.set_int_member(     "connect_timeout_seconds", connect_timeout_seconds );
@@ -382,6 +385,7 @@ public class Main : GLib.Object {
 
 #if GLIB_JSON_1_6
 		repo_uri                =       config.get_string_member_with_default(  "repo_uri",                DEFAULT_REPO_URI                );
+		rc_repo_uri             =       config.get_string_member_with_default(  "rc_repo_uri",             DEFAULT_RC_REPO_URI             );
 		all_proxy               =       config.get_string_member_with_default(  "all_proxy",               DEFAULT_ALL_PROXY               );
 		user_agent              =       config.get_string_member_with_default(  "user_agent",              DEFAULT_USER_AGENT              );
 		connect_timeout_seconds = (int) config.get_int_member_with_default(     "connect_timeout_seconds", DEFAULT_CONNECT_TIMEOUT_SECONDS );
@@ -411,6 +415,7 @@ public class Main : GLib.Object {
 		view_mode               = (int) config.get_int_member_with_default(     "view_mode",               0                       );
 #else
 		repo_uri                = json_get_string( config, "repo_uri",                DEFAULT_REPO_URI                );
+		rc_repo_uri             = json_get_string( config, "rc_repo_uri",             DEFAULT_RC_REPO_URI             );
 		all_proxy               = json_get_string( config, "all_proxy",               DEFAULT_ALL_PROXY               );
 		user_agent              = json_get_string( config, "user_agent",              DEFAULT_USER_AGENT              );
 		connect_timeout_seconds = json_get_int(    config, "connect_timeout_seconds", DEFAULT_CONNECT_TIMEOUT_SECONDS );
@@ -444,6 +449,7 @@ public class Main : GLib.Object {
 		bool resave = false;
 		if ( repo_uri.length==0 ) { repo_uri = DEFAULT_REPO_URI; resave = true; }
 		if (!repo_uri.has_suffix("/")) { repo_uri += "/"; resave = true; }
+		if (rc_repo_uri.length > 0 && !rc_repo_uri.has_suffix("/")) { rc_repo_uri += "/"; resave = true; }
 		if (connect_timeout_seconds>600) connect_timeout_seconds = 600; // aria2c max allowed
 		if (resave) save_app_config();
 
@@ -493,7 +499,7 @@ public class Main : GLib.Object {
 		// Instead of running the bash script, run the new applet daemon natively
 		// using pkexec or just directly, actually we just need to restart it
 		// kill existing
-		exec_sync("pkill -f '" + CLI_EXE + " --applet'");
+		exec_sync_argv({"pkill", "-f", CLI_EXE + " --applet"});
 		
 		// start new instance
 		if (notify_minor || notify_major) {

@@ -30,8 +30,8 @@ public class Package : GLib.Object {
 			var x = row.split(" ");
 			if (x.length < 2) continue;
 			if (!x[0].has_prefix("linux")) continue;
-			// assume x86_64 for simplicity, or use LinuxKernel.NATIVE_ARCH
-			pacman_list.add(new Package(x[0].strip(),x[1].strip(), "x86_64"));
+			string pkg_arch = (LinuxKernel.NATIVE_ARCH != null && LinuxKernel.NATIVE_ARCH.length > 0) ? LinuxKernel.NATIVE_ARCH : "x86_64";
+			pacman_list.add(new Package(x[0].strip(), x[1].strip(), pkg_arch));
 		}
 		if (pacman_list.size<1) vprint(_("!!! Error running %s").printf("pacman")+": \n"+std_err,1,stderr);
 	}

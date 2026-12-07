@@ -51,6 +51,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 	public static int THRESHOLD_MAJOR = -1;
 
 	public static string MAIN_INDEX_FILE;
+	public static string RC_INDEX_FILE;
 
 	public static LinuxKernel kernel_active;
 	public static LinuxKernel kernel_update_major;
@@ -68,6 +69,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 
 	public static Regex rex_pageuri = null;
 	public static Regex rex_pageuri_arch = null;
+	public static Regex rex_pageuri_rc = null;
 	public static Regex rex_datetime = null;
 	public static Regex rex_fileuri = null;
 	public static Regex rex_header = null;
@@ -152,6 +154,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		new LinuxKernel(); // instance must be created before setting static members
 
 		MAIN_INDEX_FILE = Main.CACHE_DIR+"/index.html";
+		RC_INDEX_FILE = Main.CACHE_DIR+"/rc-index.html";
 
 		vprint("LinuxKernel: check_distribution...", 3);
 		LINUX_DISTRO = check_distribution();
@@ -183,23 +186,28 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		//kernel_last_unstable_repo_dirs_v2 = new LinuxKernel("x.y-rcZ");
 	}
 
-	// dep: lsb_release, os-release
+	// dep: os-release, lsb_release
 	public static string check_distribution() {
 		vprint("check_distribution()",3);
 		string dist = "";
 
-		string std_out, std_err;
-		int e = exec_sync_argv({"lsb_release", "-sd"}, out std_out, out std_err);
-		if ((e == 0) && (std_out != null)) {
-			dist = std_out.strip();
-		} else if (exists("/etc/os-release")) {
-			// Fallback to /etc/os-release for Arch Linux
-			string content = fread("/etc/os-release");
-			foreach (var line in content.split("\n")) {
-				if (line.has_prefix("PRETTY_NAME=")) {
-					dist = line.replace("PRETTY_NAME=", "").replace("\"", "").strip();
-					break;
+		if (exists("/etc/os-release")) {
+			string? content = fread("/etc/os-release");
+			if (content != null) {
+				foreach (var line in content.split("\n")) {
+					if (line.has_prefix("PRETTY_NAME=")) {
+						dist = line.replace("PRETTY_NAME=", "").replace("\"", "").strip();
+						break;
+					}
 				}
+			}
+		}
+
+		if (dist == "") {
+			string std_out, std_err;
+			int e = exec_sync_argv({"lsb_release", "-sd"}, out std_out, out std_err);
+			if ((e == 0) && (std_out != null)) {
+				dist = std_out.strip();
 			}
 		}
 
@@ -246,6 +254,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 			// Arch:   <a href="linux-4.20.10.arch1-1-x86_64.pkg.tar.xz">linux-4.20.10.arch1-1-x86_64.pkg.tar.xz</a> 15-Feb-2019 19:17 70M
 			rex_pageuri     = new Regex("""href="((?:v|linux-)(.+?)(?:/|-x86_64\.pkg\.tar\.(?:xz|zst)))".+?([0-9]{2,4}-([0-9]{2}|[A-Z][a-z]{2})-[0-9]{2,4})[\t ]+([0-9]{2}:[0-9]{2})""");
 			rex_pageuri_arch = new Regex("""href="(linux-([0-9a-zA-Z._-]+?)-x86_64\.pkg\.tar\.(?:xz|zst))".+?([0-9]{2,4}-([0-9]{2}|[A-Z][a-z]{2})-[0-9]{2,4})[\t ]+([0-9]{2}:[0-9]{2})""");
+			rex_pageuri_rc  = new Regex("""href="(linux-mainline-([0-9a-zA-Z._-]+?)-x86_64\.pkg\.tar\.(?:xz|zst))"(?:.+?([0-9]{2,4}-(?:[0-9]{2}|[A-Z][a-z]{2})-[0-9]{2,4})[\t ]+([0-9]{2}:[0-9]{2}))?""");
 
 			// date & time for any uri in a per-kernel page
 			rex_datetime    = new Regex(""">[\t ]*([0-9]{2,4}-([0-9]{2}|[A-Z][a-z]{2})-[0-9]{2,4})[\t ]+([0-9]{2}:[0-9]{2})""");
@@ -340,10 +349,12 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 
 		// find the oldest major version to include
 		Package.mk_pacman_list();
-		find_thresholds();
 
 		// ===== download the main index.html listing all kernels =====
 		download_main_index(); // download the main index.html
+		if (!App.hide_unstable && App.rc_repo_uri.length > 0) {
+			download_rc_index();
+		}
 		load_main_index();  // scrape the main index.html to make the initial kernel_list
 
 		// ===== download the per-kernel index.html and CHANGES =====
@@ -471,10 +482,31 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		}
 	}
 
+	static void download_rc_index() {
+		vprint("download_rc_index()", 3);
+		if (App.index_is_fresh && exists(RC_INDEX_FILE)) return;
+		if (App.rc_repo_uri.length == 0) return;
+
+		mkdir(Main.CACHE_DIR);
+		string tbn = "rc-%8.8X".printf(Main.rnd.next_int());
+		string tfn = Main.CACHE_DIR + "/" + tbn;
+		var item = new DownloadItem(App.rc_repo_uri, Main.CACHE_DIR, tbn);
+		var mgr = new DownloadTask();
+		mgr.add_to_queue(item);
+		mgr.execute();
+		while (mgr.is_running) Thread.usleep(250000);
+
+		if (exists(tfn)) {
+			FileUtils.rename(tfn, RC_INDEX_FILE);
+			vprint("RC index OK", 3);
+		} else {
+			vprint("RC index download failed (continuing with stable kernels)", 2, stderr);
+		}
+	}
+
 	// read the main index.html listing all kernels
 	static void load_main_index() {
 		vprint("load_main_index()",3);
-		if (THRESHOLD_MAJOR<0) { vprint("load_index(): MISSING THRESHOLD_MAJOR", 1, stderr); return; }
 
 		if (!exists(MAIN_INDEX_FILE)) return;
 		string txt = fread(MAIN_INDEX_FILE);
@@ -485,6 +517,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		bool is_arch = App.repo_uri.contains("archlinux.org");
 
 		var arch_builds = new Gee.HashMap<string, Gee.ArrayList<LinuxKernel>>();
+		int max_major = 0;
 
 		foreach (string l in txt.split("\n")) {
 			Regex current_rex = is_arch ? rex_pageuri_arch : rex_pageuri;
@@ -500,6 +533,8 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 			var d = mi.fetch(3);
 			if (d != null && !d.validate()) d = "";
 			k.release_date = d;
+
+			if (k.version_major > max_major) max_major = k.version_major;
 
 			if (is_arch) {
 				k.pkg_url_list[u] = k.page_uri;
@@ -519,25 +554,60 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 				continue;
 			}
 			
-			if (k.version_major>=THRESHOLD_MAJOR) {
-				k.repo_datetime = 0;
-				k.kernel_list_add(); // the active list
-			}
+			k.repo_datetime = 0;
 			kall.add(k); // a seperate list with nothing removed, used in trim_cache()
 		}
 
-		// DEPOIS — adiciona TODOS os builds de cada versão base:
+		// Collect all parsed kernels into kall first, then compute THRESHOLD_MAJOR
 		if (is_arch) {
 			foreach (var builds in arch_builds.values) {
-				// Ordena os builds do mesmo base_ver do mais novo para o mais antigo
 				builds.sort((a, b) => b.compare_to(a));
 				foreach (var k in builds) {
-					if (k.version_major >= THRESHOLD_MAJOR) {
-						k.repo_datetime = 0;
-						k.kernel_list_add();
-					}
+					k.repo_datetime = 0;
 					kall.add(k);
 				}
+			}
+		}
+
+		// Optional Beta / RC index (e.g. linux-mainline)
+		if (!App.hide_unstable && App.rc_repo_uri.length > 0 && exists(RC_INDEX_FILE) && rex_pageuri_rc != null) {
+			string? rc_txt = fread(RC_INDEX_FILE);
+			if (rc_txt != null) {
+				var rc_seen = new Gee.HashSet<string>();
+				foreach (string l in rc_txt.split("\n")) {
+					if (!rex_pageuri_rc.match(l, 0, out mi)) continue;
+					var u = mi.fetch(1);
+					var v = mi.fetch(2);
+					if (u == null || !u.validate() || v == null || !v.validate()) continue;
+					if (u.contains("-headers-") || u.contains("-docs-") || u.contains("-dbg-")) continue;
+					if (rc_seen.contains(v)) continue;
+					rc_seen.add(v);
+
+					var k = new LinuxKernel(v);
+					k.page_uri = App.rc_repo_uri + u;
+					k.pkg_url_list[u] = k.page_uri;
+					k.name = "linux-mainline";
+					k.vers = v;
+					k.flavor = "generic";
+					k.is_mainline = true;
+					k.is_unstable = true;
+					var d = mi.fetch(3);
+					if (d != null && d.validate()) k.release_date = d;
+					if (k.version_major > max_major) max_major = k.version_major;
+					k.repo_datetime = 0;
+					kall.add(k);
+				}
+			}
+		}
+
+		if (max_major > 0 && kernel_latest_available.version_major < max_major) {
+			kernel_latest_available.version_major = max_major;
+		}
+		find_thresholds();
+
+		foreach (var k in kall) {
+			if (k.version_major >= THRESHOLD_MAJOR) {
+				k.kernel_list_add();
 			}
 		}
 
@@ -573,17 +643,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 				
 				// On Arch, package name is just 'linux', so we MUST check version too
 				if (k.name == "linux" || k.name.has_prefix("linux-")) {
-					var tv = k.vers;
-					var pv = p.vers;
-					var tvs = tv.split(".");
-					var pvs = pv.split(".");
-					if (tvs.length > 0 && pvs.length > 0) {
-						var tvse = tvs[tvs.length-1];
-						var pvse = pvs[pvs.length-1];
-						if (tvse.length==12 && uint64.parse(tvse)>0) tv = tv.substring(0,tv.length-13);
-						if (pvse.length==12 && uint64.parse(pvse)>0) pv = pv.substring(0,pv.length-13);
-					}
-					if (tv != pv) continue;
+					if (strip_datetime_suffix(k.vers) != strip_datetime_suffix(p.vers)) continue;
 				}
 				
 				found_mainline = true;
@@ -652,8 +712,11 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		// kernel_list contains both mainline and installed distro kernels now
 		// find the running kernel
 		var s = "-"+RUNNING_KERNEL;
+		string running_norm = RUNNING_KERNEL.replace("-", ".");
 		foreach (var k in kernel_list) {
-			if (k.version.replace("-",".") == RUNNING_KERNEL.replace("-",".") || k.name.has_suffix(s)) {
+			string kver_norm = k.version.replace("-", ".");
+			string kvers_norm = k.vers.replace("-", ".");
+			if (kver_norm == running_norm || (k.vers.length > 0 && kvers_norm == running_norm) || k.name.has_suffix(s)) {
 				k.is_running = true;
 				k.is_installed = true;
 				k.set_status();
@@ -889,8 +952,26 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		var chunks = version.split_set(".-_+~ ");
 		int i = 0, n = 0;
 		bool in_triplet = true;
-		foreach (string chunk in chunks) {
-			if (chunk.length<1) continue;
+		foreach (string raw_chunk in chunks) {
+			if (raw_chunk.length < 1) continue;
+			string chunk = raw_chunk;
+			// Handle attached "rc" like "15rc1" -> number part + rc part
+			int rc_pos = chunk.index_of("rc");
+			if (rc_pos > 0) {
+				string num_part = chunk.substring(0, rc_pos);
+				string rc_part = chunk.substring(rc_pos);
+				bool num_ok = true;
+				for (int j = 0; j < num_part.length; j++) if (!(num_part[j] >= '0' && num_part[j] <= '9')) { num_ok = false; break; }
+				if (num_ok && in_triplet) {
+					n = int.parse(num_part);
+					++i;
+					if (i == 1) version_major = n;
+					else if (i == 2) version_minor = n;
+					else if (i == 3) version_micro = n;
+					in_triplet = false;
+					chunk = rc_part;
+				}
+			}
 			if (chunk.has_prefix("rc")) { version_rc = int.parse(chunk.substring(2)); in_triplet = false; continue; }
 			
 			// Check if the chunk is purely numeric
@@ -967,41 +1048,26 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		return 0;                                       // left & right identical the whole way
 	}
 
+	static string strip_datetime_suffix(string v) {
+		var parts = v.split(".");
+		if (parts.length > 0) {
+			var last = parts[parts.length - 1];
+			if (last.length == 12 && uint64.parse(last) > 0 && v.length > 13) {
+				return v.substring(0, v.length - 13);
+			}
+		}
+		return v;
+	}
+
+	string boot_version_suffix() {
+		return (vers.length > 0 && vers != version) ? vers : version;
+	}
+
 	void set_pkg_list() {
 		vprint("set_pkg_list("+version_main+")",3);
 		foreach(var p in Package.pacman_list) {
-			//vprint("vers="+vers+"\tp.vers="+p.vers,4);
-			// BLARGH!!!!
-			// The mainline-repo site sometimes updates and replaces packages after
-			// you've installed them. The new packages have the same base name & version,
-			// just with a new later .123456789012 datestamp suffix in the vers field.
-			// This breaks us because the 'vers' we get from todays index.html
-			// no longer matches the 'p.vers' we get from the installed packages in pacman.
-			//
-			// pkg on archive.archlinux.org today   installed pkg from archive.archlinux.org a week ago
-			// vers=6.4.6-060406.202308041557   p.vers=6.4.6-060406.202307241739
-			//
-			// Until I think of a better way, strip off the .datetime before compare.
-			//
-			// It's crap. Two builds with only different datetime should be
-			// installable and removable side-by-side, but we just have very little
-			// reliable way to associate package info with mainline-repo site info.
-			// This code to do the crappy thing is itself also brute force crap, but working,
-			// if you can call deliberately ignoring a part of a unique key value "working".
-			var tv = vers;
-			var pv = p.vers;
-			var tvs = tv.split(".");
-			var pvs = pv.split(".");
-			var tvse = tvs[tvs.length-1];
-			var pvse = pvs[pvs.length-1];
-			//vprint("tvse="+tvse+"\tpvse="+pvse);
-			// if the last part is exactly 12 bytes long, and is all numbers, then strip it off.
-			if (tvse.length==12 && uint64.parse(tvse)>0) tv = tv.substring(0,tv.length-13);
-			if (pvse.length==12 && uint64.parse(pvse)>0) pv = pv.substring(0,pv.length-13);
-			// TODO - if tvse>pvse alert user that the package has been updated on the server.
-			// TODO - preserve a copy of cached_page at install-time until the matching
-			// packages are uninstalled, so we can track builds seperately like versions,flavors,archs
-			//vprint("tv="+tv+"\tpv="+pv);
+			var tv = strip_datetime_suffix(vers);
+			var pv = strip_datetime_suffix(p.vers);
 			if (pv != tv) continue;
 			
 			// On Arch, the main package is just 'linux', but can also be 'linux-headers' etc.
@@ -1311,29 +1377,31 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 	// Shell snippet: Save versioned kernel files for a specific version.
 	// This now explicitly runs mkinitcpio to ensure the initramfs is correct for the modules.
 	public static string shell_save_kernel_version(string version) {
+		string qver = Shell.quote(version);
 		string s = "";
 		s += "# --- Save versioned kernel files for %s ---\n".printf(version);
-		s += "BASE_VER=$(echo '%s' | sed -E 's/^([0-9]+(\\.[0-9]+)*).*/\\1/')\n".printf(version);
+		s += "KVER_SAFE=%s\n".printf(qver);
+		s += "BASE_VER=$(printf '%s' \"$KVER_SAFE\" | sed -E 's/^([0-9]+(\\.[0-9]+)*).*/\\1/')\n";
 		s += "KREL=$(ls /usr/lib/modules/ | grep \"^${BASE_VER}\" | sort -V | tail -1)\n";
 		s += "if [ -n \"$KREL\" ]; then\n";
 		s += "  echo \"Generating versioned initramfs for $KREL...\"\n";
 		// BUG4 FIX: also generate fallback initramfs (without autodetect)
-		s += "  mkinitcpio -k \"$KREL\" -g \"/boot/initramfs-linux-%s.img\"\n".printf(version);
-		s += "  mkinitcpio -k \"$KREL\" -S autodetect -g \"/boot/initramfs-linux-%s-fallback.img\"\n".printf(version);
+		s += "  mkinitcpio -k \"$KREL\" -g \"/boot/initramfs-linux-${KVER_SAFE}.img\"\n";
+		s += "  mkinitcpio -k \"$KREL\" -S autodetect -g \"/boot/initramfs-linux-${KVER_SAFE}-fallback.img\"\n";
 		// BUG1 FIX: prefer the vmlinuz that the kernel's own package installed under
 		// /usr/lib/modules/$KREL/vmlinuz — this guarantees the binary matches the modules.
 		// Fall back to /boot/vmlinuz-linux only when that file is absent.
 		s += "  if [ -f \"/usr/lib/modules/$KREL/vmlinuz\" ]; then\n";
-		s += "    install -m644 \"/usr/lib/modules/$KREL/vmlinuz\" \"/boot/vmlinuz-linux-%s\"\n".printf(version);
+		s += "    install -m644 \"/usr/lib/modules/$KREL/vmlinuz\" \"/boot/vmlinuz-linux-${KVER_SAFE}\"\n";
 		s += "  elif [ -f \"/boot/vmlinuz-linux\" ]; then\n";
-		s += "    cp /boot/vmlinuz-linux \"/boot/vmlinuz-linux-%s\"\n".printf(version);
+		s += "    cp /boot/vmlinuz-linux \"/boot/vmlinuz-linux-${KVER_SAFE}\"\n";
 		s += "  else\n";
-		s += "    echo \"Warning: vmlinuz for %s not found\" >&2\n".printf(version);
+		s += "    echo \"Warning: vmlinuz for ${KVER_SAFE} not found\" >&2\n";
 		s += "  fi\n";
 		s += "  # Preservation of modules directory via .mainline suffix is removed to follow standard Arch hierarchy.\n";
 		s += "  # Older kernels not tracked by pacman are already safe from deletion during updates.\n";
 		s += "else\n";
-		s += "  echo \"Warning: modules for %s not found, skipping versioning steps\" >&2\n".printf(version);
+		s += "  echo \"Warning: modules for ${KVER_SAFE} not found, skipping versioning steps\" >&2\n";
 		s += "fi\n";
 		return s;
 	}
@@ -1349,21 +1417,23 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 	// Does NOT update the bootloader — call shell_update_bootloader() once at the end.
 	public static string shell_remove_kernel_version(string version) {
 		string bootloader = detect_bootloader();
+		string qver = Shell.quote(version);
 		string s = "";
 		s += "# --- Remove versioned kernel files for %s ---\n".printf(version);
-		s += "rm -f /boot/vmlinuz-linux-%s\n".printf(version);
-		s += "rm -f /boot/initramfs-linux-%s.img\n".printf(version);
-		s += "rm -f /boot/initramfs-linux-%s-fallback.img\n".printf(version);
+		s += "KVER_SAFE=%s\n".printf(qver);
+		s += "rm -f \"/boot/vmlinuz-linux-${KVER_SAFE}\"\n";
+		s += "rm -f \"/boot/initramfs-linux-${KVER_SAFE}.img\"\n";
+		s += "rm -f \"/boot/initramfs-linux-${KVER_SAFE}-fallback.img\"\n";
 		// Remove both the active modules and the preserved copy
 		// BUG3 FIX: normalize version for fgrep, same logic as shell_save_kernel_version
-		s += "KVER_NORM=$(echo '%s' | sed 's/\\([0-9]\\)\\.\\(arch\\)/\\1-\\2/')\n".printf(version);
+		s += "KVER_NORM=$(printf '%s' \"$KVER_SAFE\" | sed 's/\\([0-9]\\)\\.\\(arch\\)/\\1-\\2/')\n";
 		s += "for MDIR in $(ls /usr/lib/modules/ | grep -F \"$KVER_NORM\"); do\n";
 		s += "  rm -rf \"/usr/lib/modules/$MDIR\" || true\n";
 		s += "done\n";
 		// For systemd-boot, remove the entry file immediately since entries are per-version
 		if (bootloader == "systemd-boot") {
 			string boot_dir = exists("/boot/loader") ? "/boot" : "/efi";
-			s += "rm -f '%s/loader/entries/mainline-linux-%s.conf'\n".printf(boot_dir, version);
+			s += "rm -f %s/loader/entries/mainline-linux-\"${KVER_SAFE}\".conf\n".printf(Shell.quote(boot_dir));
 		}
 		return s;
 	}
@@ -1410,7 +1480,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		s += "    else\n";
 		s += "      echo \"initrd  /initramfs-linux-$KVER.img\" >> \"$ENTRY\"\n";
 		s += "    fi\n";
-		s += "    echo \"options %s\" >> \"$ENTRY\"\n".printf(cmdline);
+		s += "    printf 'options %s\\n' %s >> \"$ENTRY\"\n".printf("%s", Shell.quote(cmdline));
 		s += "  done\n";
 		s += "else\n";
 		s += "  echo 'Warning: unknown bootloader, skipping update' >&2\n";
@@ -1457,6 +1527,51 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		return install_klist(vlist_to_klist(list));
 	}
 
+	static int run_privileged_script(string prefix, string script) {
+		// NOTE: Must use CACHE_DIR (not /tmp) because when running inside Flatpak,
+		// /tmp is a private container tmpfs and is NOT visible to flatpak-spawn --host.
+		string script_path = Main.CACHE_DIR + "/mainline-%s-%s.sh".printf(
+			prefix, "%08x".printf(Main.rnd.next_int()));
+		fwrite(script_path, script);
+		FileUtils.chmod(script_path, 0700);
+		vprint(prefix + " script: " + script_path, 3);
+
+		string host_auth = wrap_host_cmd(App.auth_cmd).strip();
+		string[] argv = {};
+		try {
+			if (host_auth.contains("%s")) {
+				string inner_cmd = "bash " + Shell.quote(script_path);
+				string full_cmd = sanitize_cmd(host_auth).printf(inner_cmd);
+				vprint("Executing: " + full_cmd, 0);
+				Shell.parse_argv(full_cmd, out argv);
+			} else {
+				Shell.parse_argv(host_auth, out argv);
+				argv += "bash";
+				argv += script_path;
+				vprint("Executing: " + string.joinv(" ", argv), 0);
+			}
+		} catch (ShellError e) {
+			vprint("Command parse error: " + e.message, 1, stderr);
+			rm(script_path);
+			return 1;
+		}
+
+		if (!ask()) { rm(script_path); return 1; }
+
+		int status = 1;
+		try {
+			Process.spawn_sync(null, argv, null, SpawnFlags.SEARCH_PATH, null, null, null, out status);
+			if (Process.if_exited(status)) {
+				status = Process.exit_status(status);
+			}
+		} catch (SpawnError e) {
+			vprint("Execution error: " + e.message, 1, stderr);
+			status = 1;
+		}
+		rm(script_path);
+		return status;
+	}
+
 	// dep: pacman
 	public static int install_klist(Gee.ArrayList<LinuxKernel> klist) {
 		vprint("install_klist()",3);
@@ -1478,37 +1593,23 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 
 		if (flist.length == 0) { vprint(_("Install: no installable kernels specified")); return 1; }
 
-		// Build a root shell script:
-		// 1. Save running kernel versioned files (before pacman replaces /boot/vmlinuz-linux)
-		// 2. Install via pacman
-		// 3. Save newly installed kernel versioned files
-		// 4. Update bootloader
-		// BUG2 FIX: do NOT use 'set -e' globally. A mkinitcpio failure for an already-installed
-		// kernel must not abort the whole script before pacman runs. Instead, use explicit
-		// error checks on the critical pacman step only.
 		string script = "#!/bin/bash\n\n";
 
 		// Step 1: Install
 		foreach (var k in to_install) {
 			string k_pkg_args = "";
-			foreach (var f in k.pkg_url_list.keys) k_pkg_args += " '%s'".printf(k.CACHE_KDIR+"/"+f);
+			foreach (var f in k.pkg_url_list.keys) k_pkg_args += " " + Shell.quote(k.CACHE_KDIR+"/"+f);
 			script += "# Install kernel %s\n".printf(k.version_main);
-			// BUG2 FIX: explicit error check — if pacman fails, abort immediately
-			// --overwrite '/usr/lib/modules/*': our versioning script intentionally preserves module
-			// directories that belong to previously-installed kernels. When reinstalling one of those
-			// kernels pacman would otherwise abort with "file exists in filesystem" because the files
-			// are on disk but not registered in the package database. --overwrite tells pacman to just
-			// replace them, which is the correct behaviour here.
 			script += "pacman -U --noconfirm --overwrite '/usr/lib/modules/*'%s || { echo 'FATAL: pacman install failed' >&2; exit 1; }\n".printf(k_pkg_args);
 			script += "\n";
 		}
 
 		// Step 2: Save versioned files ONLY for kernels being installed now
-		// (not all currently-installed — those may be replaced/removed by pacman)
 		foreach (var k in to_install) {
+			string install_version = k.boot_version_suffix();
 			script += "# Ensure kernel %s is versioned and preserved\n".printf(k.version_main);
-			script += "if [ ! -f '/boot/vmlinuz-linux-%s' ]; then\n".printf(k.version);
-			script += shell_save_kernel_version(k.version);
+			script += "if [ ! -f %s ]; then\n".printf(Shell.quote("/boot/vmlinuz-linux-" + install_version));
+			script += shell_save_kernel_version(install_version);
 			script += "fi\n\n";
 		}
 
@@ -1517,19 +1618,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		script += shell_update_bootloader();
 		script += "\n";
 
-		// Write and execute the script with root privileges
-		// NOTE: Must use CACHE_DIR (not /tmp) because when running inside Flatpak,
-		// /tmp is a private container tmpfs and is NOT visible to flatpak-spawn --host.
-		string script_path = Main.CACHE_DIR + "/mainline-install-%s.sh".printf(
-			"%08x".printf(Main.rnd.next_int()));
-		fwrite(script_path, script);
-		vprint("Install script: " + script_path, 3);
-
-		string auth_cmd = sanitize_cmd(wrap_host_cmd(App.auth_cmd)).printf("bash '" + script_path + "'");
-		vprint("Executing: " + auth_cmd, 0);
-		if (!ask()) { rm(script_path); return 1; }
-		var r = Posix.system(auth_cmd);
-		rm(script_path);
+		var r = run_privileged_script("install", script);
 		if (!App.keep_pkgs) foreach (var f in flist) rm(f);
 		return r;
 	}
@@ -1542,7 +1631,6 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 	public static int uninstall_klist(Gee.ArrayList<LinuxKernel> klist) {
 		vprint("uninstall_klist()",3);
 
-		string pnames = "";
 		var to_remove = new Gee.ArrayList<LinuxKernel>();
 		foreach (var k in klist) {
 			var v = k.version_main;
@@ -1550,12 +1638,10 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 			if (k.is_locked)  { vprint(_("%s is locked").printf(v),1,stderr);  continue; }
 			vprint(_("Uninstalling %s").printf(v));
 			foreach (var p in k.pkg_list) {
-				pnames += " '"+p+"'";
 				vprint(_("found")+" : "+p,2);
 			}
 			to_remove.add(k);
 		}
-		pnames = pnames.strip();
 		if (to_remove.size < 1) { vprint(_("Uninstall: no kernels to remove"),1,stderr); return 1; }
 		
 		// BUG2 FIX: do NOT use 'set -e' globally (same reason as install_klist)
@@ -1565,16 +1651,13 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		foreach (var k in to_remove) {
 			script += "# --- Uninstalling kernel %s ---\n".printf(k.version_main);
 			foreach (var p in k.pkg_list) {
+				string qp = Shell.quote(p);
 				// Only uninstall via pacman if the installed version matches exactly
-				script += "if [ \"$(pacman -Q %s 2>/dev/null | cut -d' ' -f2)\" == \"%s\" ]; then\n".printf(p, k.vers);
-				script += "  pacman -R --nodeps --noconfirm %s\n".printf(p);
+				script += "if [ \"$(pacman -Q %s 2>/dev/null | cut -d' ' -f2)\" == %s ]; then\n".printf(qp, Shell.quote(k.vers));
+				script += "  pacman -R --nodeps --noconfirm %s\n".printf(qp);
 				script += "fi\n";
 			}
-			// Use k.vers (full version string, e.g. "6.19.14.arch1-1") for boot file removal
-			// since that's what the installer uses to name files. Fall back to k.version for
-			// mainline kernels where vers may be empty or identical to version.
-			string removal_version = (k.vers.length > 0 && k.vers != k.version) ? k.vers : k.version;
-			script += shell_remove_kernel_version(removal_version);
+			script += shell_remove_kernel_version(k.boot_version_suffix());
 			script += "\n";
 		}
 
@@ -1583,18 +1666,7 @@ public class LinuxKernel : GLib.Object, Gee.Comparable<LinuxKernel> {
 		script += shell_update_bootloader();
 		script += "\n";
 
-		// NOTE: Must use CACHE_DIR (not /tmp) — same reason as install_klist above.
-		string script_path = Main.CACHE_DIR + "/mainline-uninstall-%s.sh".printf(
-			"%08x".printf(Main.rnd.next_int()));
-		fwrite(script_path, script);
-		vprint("Uninstall script: " + script_path, 3);
-
-		string auth_cmd = sanitize_cmd(wrap_host_cmd(App.auth_cmd)).printf("bash '" + script_path + "'");
-		vprint(auth_cmd, 2);
-		if (!ask()) { rm(script_path); return 1; }
-		var r = Posix.system(auth_cmd);
-		rm(script_path);
-		return r;
+		return run_privileged_script("uninstall", script);
 	}
 
 // ---------------------------------------------------------------------

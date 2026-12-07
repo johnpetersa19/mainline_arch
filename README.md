@@ -1,6 +1,6 @@
 # Mainline Kernels (Arch Linux)
 A tool for installing kernels from the [Arch Linux Archive](https://archive.archlinux.org/packages/l/linux/) onto Arch-based distributions.
-**Current Version: 1.6.0** (The Arch Linux Edition - Stability & Precision)
+**Current Version: 1.7.0** (The Arch Linux Edition - Stability & Precision)
 
 ![Grid View](data/grid_view.png)
 
@@ -36,10 +36,10 @@ The settings window has been redesigned into a clean, modular interface using Ad
 *   **Kernel Pinning**: Lock kernels to prevent accidental uninstallation.
 *   **Safe Operations**: Clean, robust backend logic for kernel management on Arch.
 
-## Evolution: From v1.4.13 to v1.6.0
-This project has evolved from the original **v1.4.13** (focused on Ubuntu) to the current **v1.6.0** fully optimized for **Arch Linux**.
+## Evolution: From v1.4.13 to v1.7.0
+This project has evolved from the original **v1.4.13** (focused on Ubuntu) to the current **v1.7.0** fully optimized for **Arch Linux**.
 
-| Feature | Original (v1.4.13) | v1.6.0 (Arch Edition) |
+| Feature | Original (v1.4.13) | v1.7.0 (Arch Edition) |
 | :--- | :--- | :--- |
 | **Platform** | Ubuntu / Debian | **Arch Linux** |
 | **Repository** | Ubuntu Mainline PPA | **Arch Linux Archive** |
@@ -52,6 +52,15 @@ This project has evolved from the original **v1.4.13** (focused on Ubuntu) to th
 | **Initramfs** | Triggers | **Native `mkinitcpio` integration** |
 | **Secure Boot** | Legacy scripts | **Modern `sbctl` guidance** |
 
+## Credits & Acknowledgments
+This project (`mainline_arch`) was forked from the original **[Mainline](https://github.com/bkw777/mainline)** project (originally built for Ubuntu/Debian, itself derived from **Ukuu**) and adapted for **Arch Linux** with GTK4 and Libadwaita.
+
+Special thanks to the original creators and contributors whose work made this adaptation possible:
+* **Brian K. White (`bkw777`)** — Original Mainline author & maintainer
+* **Tony George (`teejee2008`)** — Original Ukuu author
+* **Original Mainline Contributors** — `shg8`, `cloyce`, `LucasChollet`, and all translators
+* **john peter sa (`johnpetersa19`)** — Arch Linux port, GTK4/Libadwaita modernization & maintainer
+
 ## Features
 * Download the list of available kernels from the [Arch Linux Archive](https://archive.archlinux.org/packages/l/linux/)
 * Display, install, and uninstall kernels conveniently via GUI and CLI
@@ -59,7 +68,7 @@ This project has evolved from the original **v1.4.13** (focused on Ubuntu) to th
 * Optionally monitor and send desktop notifications when new kernels become available
 * Kernels are installed using `pacman -U` for full system integration
 
-## 🚀 Recent Improvements (v1.6.0)
+## 🚀 Recent Improvements (v1.7.0)
 *   **Intelligent Deduplication**: Merges duplicate kernel entries for a cleaner list and safer uninstallation.
 *   **Enhanced Arch Detection**: Improved identification of installed kernels and associated packages, specifically for the Arch Linux filesystem structure.
 *   **Safer Uninstallation**: Better handling of locked kernels and guidance for manual intervention when necessary.

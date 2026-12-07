@@ -42,7 +42,7 @@ public class MainWindow : Adw.ApplicationWindow {
 	Button btn_lock_toggle;
 	Button btn_reload;
 	Label lbl_info;
-	Gtk.Spinner spn_info;
+	Adw.Spinner spn_info;
 	Adw.HeaderBar header_bar;
 	Gdk.Texture? pix_arch;
 	Gdk.Texture? pix_mainline;
@@ -76,6 +76,10 @@ public class MainWindow : Adw.ApplicationWindow {
 		Object(application: app);
 
 		set_default_size(App.window_width, App.window_height);
+		this.close_request.connect(() => {
+			save_window_size();
+			return false;
+		});
 
 		title = BRANDING_LONGNAME;
 		icon_name = "mainline";
@@ -282,7 +286,7 @@ public class MainWindow : Adw.ApplicationWindow {
 		sw_list.vexpand = true;
 		sw_list.halign = Gtk.Align.FILL;
 		sw_list.valign = Gtk.Align.FILL;
-		sw_list.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+		sw_list.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
 		sw_list.set_child(list_box);
 
 		var sw_grid = new ScrolledWindow();
@@ -301,6 +305,34 @@ public class MainWindow : Adw.ApplicationWindow {
 		update_view();
 	}
 
+	Gtk.Overlay create_kernel_icon(int bg_size, double bg_opacity, int emblem_size, out Gtk.Image img_emblem) {
+		var overlay = new Gtk.Overlay();
+		var img_bg = new Gtk.Image.from_icon_name("package-x-generic-symbolic");
+		img_bg.pixel_size = bg_size;
+		img_bg.opacity = bg_opacity;
+		overlay.set_child(img_bg);
+
+		img_emblem = new Gtk.Image();
+		img_emblem.pixel_size = emblem_size;
+		img_emblem.halign = Gtk.Align.END;
+		img_emblem.valign = Gtk.Align.END;
+		overlay.add_overlay(img_emblem);
+		return overlay;
+	}
+
+	void bind_kernel_icon(Gtk.Image img_emblem, LinuxKernel k) {
+		Gdk.Texture? p = pix_mainline;
+		if (k.is_unstable) p = pix_mainline_rc;
+		if (!k.is_mainline || k.is_installed) p = pix_arch;
+
+		if (p != null) {
+			img_emblem.set_from_paintable(p);
+		} else {
+			if (k.is_installed || !k.is_mainline) img_emblem.set_from_icon_name("computer-symbolic");
+			else img_emblem.set_from_icon_name("system-run-symbolic");
+		}
+	}
+
 	void init_factories() {
 		// ── Kernel column (icon + version label) ────────────────────────
 		factory_kernel = new Gtk.SignalListItemFactory();
@@ -310,20 +342,10 @@ public class MainWindow : Adw.ApplicationWindow {
 			box.margin_start = SPACING;
 			box.margin_end   = SPACING;
 
-			var overlay = new Gtk.Overlay();
+			Gtk.Image img_emblem;
+			var overlay = create_kernel_icon(32, 0.85, 16, out img_emblem);
 			overlay.valign = Gtk.Align.CENTER;
 			box.append(overlay);
-			
-			var img_bg = new Gtk.Image.from_icon_name("package-x-generic");
-			img_bg.pixel_size = 32;
-			img_bg.opacity = 0.8;
-			overlay.set_child(img_bg);
-
-			var img_emblem = new Gtk.Image();
-			img_emblem.pixel_size = 16;
-			img_emblem.halign = Gtk.Align.END;
-			img_emblem.valign = Gtk.Align.END;
-			overlay.add_overlay(img_emblem);
 
 			var lbl = new Gtk.Label("");
 			lbl.ellipsize = Pango.EllipsizeMode.END;
@@ -340,16 +362,7 @@ public class MainWindow : Adw.ApplicationWindow {
 			var img_emblem = (Gtk.Image) overlay.get_last_child();
 			var lbl = (Gtk.Label) box.get_last_child();
 
-			Gdk.Texture? p = pix_mainline;
-			if (k.is_unstable) p = pix_mainline_rc;
-			if (!k.is_mainline) p = pix_arch;
-
-			if (p != null) {
-				img_emblem.set_from_paintable(p);
-			} else {
-				if (k.is_mainline) img_emblem.set_from_icon_name("linux-symbolic");
-				else img_emblem.set_from_icon_name("operating-system-symbolic");
-			}
+			bind_kernel_icon(img_emblem, k);
 			lbl.set_label(k.version_main);
 			lbl.add_css_class("bold");
 			box.set_tooltip_text(k.tooltip_text());
@@ -459,159 +472,169 @@ public class MainWindow : Adw.ApplicationWindow {
 
 	void populate_columns(Gtk.ColumnView view) {
 		var col_kernel = new Gtk.ColumnViewColumn(_("Kernel"), factory_kernel);
-		col_kernel.resizable  = true;
-		col_kernel.expand     = true;
-		col_kernel.fixed_width = 200;
+		col_kernel.resizable   = true;
+		col_kernel.fixed_width = 175;
 		col_kernel.sorter = new Gtk.CustomSorter((a, b) => {
 			return ((LinuxKernel) a).compare_to((LinuxKernel) b);
 		});
 		view.append_column(col_kernel);
 
 		var col_date = new Gtk.ColumnViewColumn(_("Date"), factory_date);
-		col_date.resizable = true;
-		col_date.fixed_width = 120;
+		col_date.resizable   = true;
+		col_date.fixed_width = 115;
 		view.append_column(col_date);
 
 		var col_lock = new Gtk.ColumnViewColumn(_("Lock"), factory_lock);
+		col_lock.fixed_width = 55;
 		view.append_column(col_lock);
 
 		var col_status = new Gtk.ColumnViewColumn(_("Status"), factory_status);
-		col_status.resizable = true;
-		col_status.fixed_width = 120;
+		col_status.resizable   = true;
+		col_status.fixed_width = 110;
 		view.append_column(col_status);
 
 		var col_notes = new Gtk.ColumnViewColumn(_("Notes"), factory_notes);
-		col_notes.resizable   = true;
 		col_notes.expand      = true;
-		col_notes.fixed_width = 200;
 		view.append_column(col_notes);
+	}
+
+	void create_section(string section_title, out Gtk.FlowBox out_gv, out GLib.ListStore out_store) {
+		// --- Grid Mode Section ---
+		var grid_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 6);
+		grid_section.margin_start = 16;
+		grid_section.margin_end = 16;
+
+		var grid_lbl = new Gtk.Label(section_title);
+		grid_lbl.halign = Gtk.Align.START;
+		grid_lbl.add_css_class("series-title");
+
+		var grid_sep = new Gtk.Separator(Gtk.Orientation.HORIZONTAL);
+		grid_sep.margin_bottom = 8;
+
+		var gv = new Gtk.FlowBox();
+		gv.set_selection_mode(Gtk.SelectionMode.SINGLE);
+		gv.activate_on_single_click = true;
+		gv.column_spacing = 4;
+		gv.row_spacing = 4;
+		gv.valign = Gtk.Align.START;
+		gv.halign = Gtk.Align.START;
+		gv.hexpand = true;
+		gv.max_children_per_line = 20;
+		gv.margin_top = gv.margin_bottom = gv.margin_start = gv.margin_end = 0;
+
+		gv.selected_children_changed.connect((box) => {
+			if (is_binding) return;
+			var selected_list = box.get_selected_children();
+			if (selected_list != null && selected_list.length() > 0) {
+				is_binding = true;
+				foreach (var other_gv in flow_boxes) if (other_gv != box) other_gv.unselect_all();
+				foreach (var other_tv in list_views) other_tv.get_model().unselect_all();
+				is_binding = false;
+			}
+			on_gv_selection_changed();
+		});
+		gv.child_activated.connect((card_child) => {
+			gv.select_child(card_child);
+			set_button_state();
+		});
+		flow_boxes.add(gv);
+
+		grid_section.append(grid_lbl);
+		grid_section.append(grid_sep);
+		grid_section.append(gv);
+		grid_box.append(grid_section);
+
+		// --- List Mode Section ---
+		var list_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 6);
+		list_section.margin_start = 16;
+		list_section.margin_end = 16;
+
+		var list_lbl = new Gtk.Label(section_title);
+		list_lbl.halign = Gtk.Align.START;
+		list_lbl.add_css_class("series-title");
+
+		var list_sep = new Gtk.Separator(Gtk.Orientation.HORIZONTAL);
+		list_sep.margin_bottom = 8;
+
+		var store = new GLib.ListStore(typeof(LinuxKernel));
+		var sort_m = new Gtk.SortListModel(store, null);
+		var sel_m = new Gtk.MultiSelection(sort_m);
+		var tv_sec = new Gtk.ColumnView(sel_m);
+		tv_sec.hexpand = true;
+		tv_sec.vexpand = false;
+		tv_sec.valign = Gtk.Align.START;
+		tv_sec.add_css_class("background");
+
+		populate_columns(tv_sec);
+		sort_m.sorter = tv_sec.sorter;
+
+		list_views.add(tv_sec);
+		list_stores.add(store);
+
+		sel_m.selection_changed.connect((position, n_items) => {
+			if (is_binding) return;
+			is_binding = true;
+			foreach (var other_gv in flow_boxes) other_gv.unselect_all();
+			foreach (var other_tv in list_views) if (other_tv != tv_sec) other_tv.get_model().unselect_all();
+			is_binding = false;
+			tv_selection_changed();
+		});
+
+		list_section.append(list_lbl);
+		list_section.append(list_sep);
+		list_section.append(tv_sec);
+		list_box.append(list_section);
+
+		out_gv = gv;
+		out_store = store;
 	}
 
 	void tv_refresh() {
 		tm.remove_all();
-		
+
 		// Clear Containers
 		Gtk.Widget? child;
 		while ((child = grid_box.get_first_child()) != null) grid_box.remove(child);
 		while ((child = list_box.get_first_child()) != null) list_box.remove(child);
-		
+
 		flow_boxes.clear();
 		list_views.clear();
 		list_stores.clear();
 
-		Gtk.FlowBox current_gv = null;
-		Gtk.ColumnView current_tv = null;
-		GLib.ListStore current_store = null;
+		// 1. Installed kernels section at the top
+		Gtk.FlowBox? inst_gv = null;
+		GLib.ListStore? inst_store = null;
+		foreach (var k in LinuxKernel.kernel_list) {
+			if (!k.is_installed) continue;
+			if (inst_gv == null) {
+				create_section(_("Installed"), out inst_gv, out inst_store);
+			}
+			tm.append(k);
+			inst_gv.insert(create_card(k), -1);
+			inst_store.append(k);
+		}
+
+		// 2. Remaining available kernels grouped by Series Major.Minor
+		Gtk.FlowBox? current_gv = null;
+		GLib.ListStore? current_store = null;
 		int current_major = -1;
 		int current_minor = -1;
 
 		foreach (var k in LinuxKernel.kernel_list) {
-			if (!k.is_installed) {
-				if (k.is_invalid  && App.hide_invalid)  continue;
-				if (k.is_unstable && App.hide_unstable) continue;
-				if (k.flavor != "generic" && App.hide_flavors) continue;
-			}
+			if (k.is_installed) continue;
+			if (k.is_invalid  && App.hide_invalid)  continue;
+			if (k.is_unstable && App.hide_unstable) continue;
+			if (k.flavor != "generic" && App.hide_flavors) continue;
+
 			tm.append(k);
-			
-			// Group by Major.Minor version
+
 			if (current_gv == null || k.version_major != current_major || k.version_minor != current_minor) {
 				current_major = k.version_major;
 				current_minor = k.version_minor;
-
-				var section_title = _("Series %d.%d").printf(current_major, current_minor);
-
-				// --- Grid Mode Section ---
-				var grid_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 6);
-				grid_section.margin_start = 16;
-				grid_section.margin_end = 16;
-				
-				var grid_lbl = new Gtk.Label(section_title);
-				grid_lbl.halign = Gtk.Align.START;
-				grid_lbl.add_css_class("series-title");
-				
-				var grid_sep = new Gtk.Separator(Gtk.Orientation.HORIZONTAL);
-				grid_sep.margin_bottom = 8;
-				
-				current_gv = new Gtk.FlowBox();
-				current_gv.set_selection_mode(Gtk.SelectionMode.SINGLE);
-				current_gv.activate_on_single_click = true;
-				current_gv.column_spacing = 4;
-				current_gv.row_spacing = 4;
-				current_gv.valign = Gtk.Align.START;
-				current_gv.halign = Gtk.Align.START;
-				current_gv.hexpand = true;
-				current_gv.max_children_per_line = 20;
-				current_gv.margin_top = current_gv.margin_bottom = current_gv.margin_start = current_gv.margin_end = 0;
-				
-				var captured_gv = current_gv;
-				captured_gv.selected_children_changed.connect((box) => {
-					if (is_binding) return;
-					var selected_list = box.get_selected_children();
-					if (selected_list != null && selected_list.length() > 0) {
-						is_binding = true;
-						foreach (var other_gv in flow_boxes) if (other_gv != box) other_gv.unselect_all();
-						foreach (var other_tv in list_views) other_tv.get_model().unselect_all();
-						is_binding = false;
-					}
-					on_gv_selection_changed();
-				});
-				captured_gv.child_activated.connect((card_child) => { 
-					captured_gv.select_child(card_child);
-					set_button_state(); 
-				});
-				flow_boxes.add(captured_gv);
-
-				grid_section.append(grid_lbl);
-				grid_section.append(grid_sep);
-				grid_section.append(captured_gv);
-				grid_box.append(grid_section);
-
-				// --- List Mode Section ---
-				var list_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 6);
-				list_section.margin_start = 16;
-				list_section.margin_end = 16;
-				
-				var list_lbl = new Gtk.Label(section_title);
-				list_lbl.halign = Gtk.Align.START;
-				list_lbl.add_css_class("series-title");
-
-				var list_sep = new Gtk.Separator(Gtk.Orientation.HORIZONTAL);
-				list_sep.margin_bottom = 8;
-
-				current_store = new GLib.ListStore(typeof(LinuxKernel));
-				var sort_m = new Gtk.SortListModel(current_store, null);
-				var sel_m = new Gtk.MultiSelection(sort_m);
-				current_tv = new Gtk.ColumnView(sel_m);
-				current_tv.hexpand = true;
-				current_tv.vexpand = false;
-				current_tv.valign = Gtk.Align.START;
-				current_tv.add_css_class("background");
-
-				populate_columns(current_tv);
-				sort_m.sorter = current_tv.sorter;
-				
-				list_views.add(current_tv);
-				list_stores.add(current_store);
-
-				var captured_tv = current_tv;
-				sel_m.selection_changed.connect((position, n_items) => {
-					if (is_binding) return;
-					is_binding = true;
-					foreach (var other_gv in flow_boxes) other_gv.unselect_all();
-					foreach (var other_tv in list_views) if (other_tv != captured_tv) other_tv.get_model().unselect_all();
-					is_binding = false;
-					tv_selection_changed();
-				});
-
-				list_section.append(list_lbl);
-				list_section.append(list_sep);
-				list_section.append(current_tv);
-				list_box.append(list_section);
+				create_section(_("Series %d.%d").printf(current_major, current_minor), out current_gv, out current_store);
 			}
 
-			// Add to Models
-			var card = create_card(k);
-			current_gv.insert(card, -1);
+			current_gv.insert(create_card(k), -1);
 			current_store.append(k);
 		}
 
@@ -637,33 +660,13 @@ public class MainWindow : Adw.ApplicationWindow {
 		box.valign = Gtk.Align.CENTER;
 		card.append(box);
 
-		var overlay = new Gtk.Overlay();
+		Gtk.Image img_emblem;
+		var overlay = create_kernel_icon(88, 0.85, 36, out img_emblem);
 		overlay.halign = Gtk.Align.CENTER;
-		box.append(overlay);
-		
-		var img_bg = new Gtk.Image.from_icon_name("package-x-generic");
-		img_bg.pixel_size = 96;
-		img_bg.opacity = 0.9;
-		overlay.set_child(img_bg);
-
-		var img_emblem = new Gtk.Image();
-		img_emblem.pixel_size = 40;
-		img_emblem.halign = Gtk.Align.END;
-		img_emblem.valign = Gtk.Align.END;
 		img_emblem.margin_bottom = 2;
 		img_emblem.margin_end = 2;
-		overlay.add_overlay(img_emblem);
-		
-		Gdk.Texture? p = pix_mainline;
-		if (k.is_unstable) p = pix_mainline_rc;
-		if (!k.is_mainline) p = pix_arch;
-
-		if (p != null) {
-			img_emblem.set_from_paintable(p);
-		} else {
-			if (k.is_mainline) img_emblem.set_from_icon_name("linux-symbolic");
-			else img_emblem.set_from_icon_name("operating-system-symbolic");
-		}
+		box.append(overlay);
+		bind_kernel_icon(img_emblem, k);
 
 		var lbl_version = new Gtk.Label(k.version_main);
 		lbl_version.add_css_class("version-text");
@@ -763,18 +766,17 @@ public class MainWindow : Adw.ApplicationWindow {
 		if (App.view_mode == 1) {
 			stack_view.visible_child_name = "large";
 			btn_view_toggle.icon_name = "view-grid-symbolic";
-			if (btn_lock_toggle != null) btn_lock_toggle.visible = true;
 		} else {
 			stack_view.visible_child_name = "list";
 			btn_view_toggle.icon_name = "view-list-symbolic";
-			if (btn_lock_toggle != null) btn_lock_toggle.visible = false;
 		}
+		if (btn_lock_toggle != null) btn_lock_toggle.visible = true;
 	}
 
 	Gdk.Texture? load_texture(string name) {
 		string[] paths = {
 			INSTALL_PREFIX + "/share/pixmaps/" + BRANDING_SHORTNAME + "/" + name,
-			"/home/john/Projects/mainline/data/" + name,
+			"./data/pixmaps/mainline/" + name,
 			"./data/" + name,
 			"../data/" + name,
 			"/usr/share/pixmaps/" + BRANDING_SHORTNAME + "/" + name,
@@ -889,6 +891,16 @@ public class MainWindow : Adw.ApplicationWindow {
 		}
 	}
 
+	Button create_action_button(string label, string icon_name) {
+		var btn = new Button();
+		var bc = new Adw.ButtonContent();
+		bc.label = label;
+		bc.icon_name = icon_name;
+		bc.halign = Align.START;
+		btn.child = bc;
+		return btn;
+	}
+
 	void init_actions() {
 		Button button;
 
@@ -896,29 +908,17 @@ public class MainWindow : Adw.ApplicationWindow {
 		sidebar.margin_top = sidebar.margin_bottom = sidebar.margin_start = sidebar.margin_end = 12;
 		hbox_list.append(sidebar);
 
-		btn_install = new Button();
-		var bc_install = new Adw.ButtonContent();
-		bc_install.label = _("Install");
-		bc_install.icon_name = "system-software-install-symbolic";
-		btn_install.child = bc_install;
+		btn_install = create_action_button(_("Install"), "system-software-install-symbolic");
 		btn_install.add_css_class("suggested-action");
 		sidebar.append(btn_install);
 		btn_install.clicked.connect(() => { do_install(selected_kernels); });
 
-		btn_uninstall = new Button();
-		var bc_uninstall = new Adw.ButtonContent();
-		bc_uninstall.label = _("Uninstall");
-		bc_uninstall.icon_name = "user-trash-symbolic";
-		btn_uninstall.child = bc_uninstall;
+		btn_uninstall = create_action_button(_("Uninstall"), "user-trash-symbolic");
 		btn_uninstall.add_css_class("destructive-action");
 		sidebar.append(btn_uninstall);
 		btn_uninstall.clicked.connect(() => { do_uninstall(selected_kernels); });
 
-		btn_lock_toggle = new Button();
-		var bc_lock = new Adw.ButtonContent();
-		bc_lock.label = _("Lock / Unlock");
-		bc_lock.icon_name = "changes-prevent-symbolic";
-		btn_lock_toggle.child = bc_lock;
+		btn_lock_toggle = create_action_button(_("Lock / Unlock"), "changes-prevent-symbolic");
 		sidebar.append(btn_lock_toggle);
 		btn_lock_toggle.clicked.connect(() => {
 			foreach (var k in selected_kernels) {
@@ -928,18 +928,9 @@ public class MainWindow : Adw.ApplicationWindow {
 			}
 			tv_refresh();
 			set_button_state();
-
-			// Atualiza o ícone do botão para refletir o estado majoritário
-			bool any_locked = false;
-			foreach (var k in selected_kernels) if (k.is_locked) { any_locked = true; break; }
-			var bc = btn_lock_toggle.child as Adw.ButtonContent;
-			if (bc != null) {
-				bc.icon_name = any_locked ? "changes-prevent-symbolic" : "changes-allow-symbolic";
-				bc.label = any_locked ? _("Unlock") : _("Lock");
-			}
 		});
 
-		button = new Button.with_label("Repo");
+		button = create_action_button(_("Repo"), "web-browser-symbolic");
 		button.set_tooltip_text(_("Changelog, build status, etc"));
 		sidebar.append(button);
 		button.clicked.connect(() => {
@@ -948,27 +939,42 @@ public class MainWindow : Adw.ApplicationWindow {
 			if (!uri_open(uri)) AppGtk.alert(this, _("Unable to launch") + " " + uri);
 		});
 
-		btn_uninstall_old = new Button.with_label(_("Uninstall Old"));
+		btn_uninstall_old = create_action_button(_("Uninstall Old"), "edit-clear-all-symbolic");
 		btn_uninstall_old.set_tooltip_text(_("Uninstall everything except:\n* the highest installed version\n* the currently running kernel\n* any kernels that are locked"));
 		sidebar.append(btn_uninstall_old);
 		btn_uninstall_old.clicked.connect(uninstall_old);
 
-		btn_reload = new Button.with_label(_("Reload"));
+		btn_reload = create_action_button(_("Reload"), "view-refresh-symbolic");
 		btn_reload.set_tooltip_text(_("Delete and reload all cached kernel info\n(the same as \"mainline --delete-cache\")"));
 		sidebar.append(btn_reload);
 		btn_reload.clicked.connect(() => { update_cache(true); });
 
-		button = new Button.with_label(_("Settings"));
+		button = create_action_button(_("Settings"), "preferences-system-symbolic");
 		sidebar.append(button);
 		button.clicked.connect(do_settings);
 
-		button = new Button.with_label(_("About"));
+		button = create_action_button(_("About"), "help-about-symbolic");
 		sidebar.append(button);
 		button.clicked.connect(do_about);
 
-		button = new Button.with_label(_("Exit"));
+		button = create_action_button(_("Exit"), "application-exit-symbolic");
 		sidebar.append(button);
-		button.clicked.connect(() => { application.quit(); });
+		button.clicked.connect(() => {
+			save_window_size();
+			application.quit();
+		});
+	}
+
+	void save_window_size() {
+		if (!is_maximized()) {
+			int w = get_width();
+			int h = get_height();
+			if (w > 100 && h > 100) {
+				App.window_width = w;
+				App.window_height = h;
+				App.save_app_config();
+			}
+		}
 	}
 
 	void do_settings() {
@@ -977,15 +983,17 @@ public class MainWindow : Adw.ApplicationWindow {
 		var old_hide_unstable = App.hide_unstable;
 		var old_hide_flavors = App.hide_flavors;
 		var old_previous_majors = App.previous_majors;
+		var old_rc_repo_uri = App.rc_repo_uri;
 
 		var swin = new SettingsWindow();
-		swin.unrealize.connect(() => {
+		swin.closed.connect(() => {
 			App.save_app_config();
 			// if the selection set changed, then update cache
 			if (App.hide_invalid != old_hide_invalid ||
 				App.hide_unstable != old_hide_unstable ||
 				App.hide_flavors != old_hide_flavors ||
-				App.previous_majors != old_previous_majors) update_cache();
+				App.previous_majors != old_previous_majors ||
+				App.rc_repo_uri != old_rc_repo_uri) update_cache();
 		});
 		swin.present(this);
 	}
@@ -1004,7 +1012,7 @@ public class MainWindow : Adw.ApplicationWindow {
 			application_name = BRANDING_LONGNAME,
 			application_icon = BRANDING_SHORTNAME,
 			version = BRANDING_VERSION,
-			comments = _("A tool for installing kernel packages\nfrom the Arch Linux Archive"),
+			comments = _("Adapted for Arch Linux from the original Mainline project.\nThanks to Brian K. White (bkw777), Tony George (Ukuu), and all original contributors."),
 			website = BRANDING_WEBSITE,
 			license_type = Gtk.License.GPL_3_0,
 			translator_credits = TRANSLATORS
@@ -1041,14 +1049,18 @@ public class MainWindow : Adw.ApplicationWindow {
 
 	void init_infobar() {
 		var hbox = new Box(Orientation.HORIZONTAL, SPACING);
+		hbox.margin_start = 12;
+		hbox.margin_end = 12;
+		hbox.margin_top = 4;
+		hbox.margin_bottom = 6;
 		vbox_main.append(hbox);
 		lbl_info = new Label("");
-		spn_info = new Gtk.Spinner();
+		spn_info = new Adw.Spinner();
 		hbox.append(lbl_info);
 		hbox.append(spn_info);
 		lbl_info.hexpand     = true;
 		lbl_info.halign      = Align.START;
-		spn_info.spinning    = false;
+		spn_info.visible     = false;
 	}
 
 	void set_infobar(string? text = null, bool busy = false) {
@@ -1057,7 +1069,7 @@ public class MainWindow : Adw.ApplicationWindow {
 		else s = _("Running") + " <b>%s</b>".printf(LinuxKernel.kernel_active.version_main);
 		lbl_info.set_label(s);
 		lbl_info.use_markup = true;
-		spn_info.spinning = busy;
+		spn_info.visible = busy;
 	}
 
 	public void do_install(Gee.ArrayList<LinuxKernel> klist) {
@@ -1109,10 +1121,30 @@ public class MainWindow : Adw.ApplicationWindow {
 			} else {
 				args = argv;
 			}
-			var cmd = sanitize_cmd(wrap_host_cmd(App.term_cmd)).printf(string.joinv(" ", args));
-			vprint("Executing: " + cmd, 0);
-			Posix.system(cmd);
-			update_cache();
+			string host_term = wrap_host_cmd(App.term_cmd).strip();
+			try {
+				string[] term_argv = {};
+				if (host_term.contains("%s")) {
+					string[] quoted_args = {};
+					foreach (var a in args) quoted_args += Shell.quote(a);
+					string full_cmd = sanitize_cmd(host_term).printf(string.joinv(" ", quoted_args));
+					vprint("Executing: " + full_cmd, 0);
+					Shell.parse_argv(full_cmd, out term_argv);
+				} else {
+					Shell.parse_argv(host_term, out term_argv);
+					foreach (var a in args) term_argv += a;
+					vprint("Executing: " + string.joinv(" ", term_argv), 0);
+				}
+				Pid child_pid;
+				Process.spawn_async(null, term_argv, null, SpawnFlags.SEARCH_PATH | SpawnFlags.DO_NOT_REAP_CHILD, null, out child_pid);
+				ChildWatch.add(child_pid, (pid, status) => {
+					Process.close_pid(pid);
+					update_cache();
+				});
+			} catch (Error e) {
+				vprint("Terminal launch error: " + e.message, 1, stderr);
+				set_infobar();
+			}
 		}
 	}
 

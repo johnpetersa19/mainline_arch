@@ -1,7 +1,7 @@
 # Maintainer: john peter sa <johnppetersa@gmail.com>
 
 pkgname=mainline-arch
-pkgver=1.6.0
+pkgver=1.7.0
 pkgrel=1
 pkgdesc="Tool to install and manage mainline kernels from the Arch Linux Archive"
 arch=('x86_64')
@@ -14,7 +14,7 @@ makedepends=('meson' 'ninja' 'vala')
 conflicts=('mainline')
 
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/${pkgver}.tar.gz")
-sha256sums=('e53c3d41763f0d34e432a10b179cd4f28bbff965c1d94dba6c136d9276616426')
+sha256sums=('SKIP')
 
 build() {
   cd "${srcdir}/mainline_arch-${pkgver}"

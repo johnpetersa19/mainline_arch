@@ -7,6 +7,6 @@ GenericName=@BRANDING_LONGNAME@
 Terminal=false
 Icon=@BRANDING_SHORTNAME@
 Comment=@BRANDING_LONGNAME@
-StartupNotify=true;
+StartupNotify=true
 Categories=System;
 StartupWMClass=@BRANDING_SHORTNAME@-arch
